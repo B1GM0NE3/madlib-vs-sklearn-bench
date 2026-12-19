@@ -60,20 +60,22 @@ jobs:
 
       - name: Smoke-тест — поднять БД и установить MADlib
         run: |
-          docker network create ci-net
-          docker run -d --name db --network ci-net \
+          docker run -d --name db \
             -e POSTGRES_PASSWORD=postgres \
             -e POSTGRES_DB=mlbench \
             local/madlib-pg:ci \
             -c shared_preload_libraries=pg_stat_statements
-
+          
           sleep 5
           
-          docker run --rm --network ci-net --user postgres \
-            -e PGHOST=db -e PGUSER=postgres -e PGPASSWORD=postgres \
-            -e PGDATABASE=mlbench \
-            -e RUN_INSTALL_CHECK=false \
-            local/madlib-pg:ci init-madlib.sh
+          # Запускаем init-madlib.sh ВНУТРИ контейнера db
+          docker exec --user postgres db env \
+            PGHOST=localhost \
+            PGUSER=postgres \
+            PGPASSWORD=postgres \
+            PGDATABASE=mlbench \
+            RUN_INSTALL_CHECK=false \
+            /usr/local/bin/init-madlib.sh
 
       - name: Smoke-тест — обучение и предсказание
         run: |
