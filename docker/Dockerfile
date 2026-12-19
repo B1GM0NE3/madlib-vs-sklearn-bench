@@ -2,7 +2,7 @@
 
 # ---- глобальные ARG (до первого FROM) ----
 ARG PG_MAJOR=15
-ARG DEBIAN_SUITE=bullseye
+ARG DEBIAN_SUITE=bookworm
 
 # =========================================================
 # Stage 1: сборка MADlib
@@ -27,6 +27,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       postgresql-server-dev-${PG_MAJOR} \
       postgresql-plpython3-${PG_MAJOR} \
       python3-dev \
+      python3-pip \
       libboost-dev \
       libboost-random-dev \
       libboost-math-dev \

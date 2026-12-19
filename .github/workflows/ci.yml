@@ -15,7 +15,7 @@ on:
 
 env:
   PG_MAJOR: "15"
-  DEBIAN_SUITE: "bullseye"
+  DEBIAN_SUITE: "bookworm"
   MADLIB_VERSION: "2.1.0"
 
 jobs:
