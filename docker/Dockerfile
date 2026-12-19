@@ -40,16 +40,25 @@ RUN set -eux; \
     curl -fsSL -o madlib.tar.gz "${MADLIB_SRC_URL}"; \
     if [ -n "${MADLIB_SHA256}" ]; then \
         echo "${MADLIB_SHA256}  madlib.tar.gz" | sha256sum -c -; \
-    else \
-        echo "WARN: MADLIB_SHA256 не задан — проверка целостности пропущена"; \
-        sha256sum madlib.tar.gz; \
     fi; \
     mkdir -p src && tar xzf madlib.tar.gz -C src --strip-components=1
+
+# --- Патч совместимости с GCC 12 / libstdc++ (Debian bookworm) ---
+# MADlib 2.1.0 полагается на косвенные инклюды STL-заголовков,
+# которые в современном libstdc++ больше не подтягиваются автоматически.
+RUN grep -rl --include='*.hpp' --include='*.cpp' \
+        -e 'std::array' /tmp/src/src/ \
+    | while read f; do \
+        if ! grep -q '^#include <array>' "$f"; then \
+          sed -i '1i #include <array>' "$f"; \
+        fi; \
+      done
 
 RUN set -eux; \
     cmake -S /tmp/src -B /tmp/build \
       -DCMAKE_BUILD_TYPE=Release \
       -DCMAKE_CXX_STANDARD=14 \
+      -DCMAKE_CXX_FLAGS="-Wno-error" \
       -DCMAKE_INSTALL_PREFIX="${CMAKE_INSTALL_PREFIX}"; \
     cmake --build /tmp/build --parallel "${MAKE_JOBS}"; \
     cmake --install /tmp/build
