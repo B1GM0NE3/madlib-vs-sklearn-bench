@@ -64,8 +64,8 @@ jobs:
           docker run -d --name db --network ci-net \
             -e POSTGRES_PASSWORD=postgres \
             -e POSTGRES_DB=mlbench \
-            -c shared_preload_libraries=pg_stat_statements \
-            local/madlib-pg:ci
+            local/madlib-pg:ci \
+            -c shared_preload_libraries=pg_stat_statements
           docker run --rm --network ci-net \
             -e PGHOST=db -e PGUSER=postgres -e PGPASSWORD=postgres \
             -e PGDATABASE=mlbench \
