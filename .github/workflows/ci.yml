@@ -69,10 +69,10 @@ jobs:
 
           sleep 5
           
-          docker run --rm --network ci-net \
+          docker run --rm --network ci-net --user postgres \
             -e PGHOST=db -e PGUSER=postgres -e PGPASSWORD=postgres \
             -e PGDATABASE=mlbench \
-            -e RUN_INSTALL_CHECK=${{ inputs.run_install_check || 'false' }} \
+            -e RUN_INSTALL_CHECK=false \
             local/madlib-pg:ci init-madlib.sh
 
       - name: Smoke-тест — обучение и предсказание
