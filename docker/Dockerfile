@@ -79,6 +79,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       postgresql-client-${PG_MAJOR} \
       python3 \
       python3-psycopg2 \
+      python3-yaml \
+      python3-setuptools \
       m4 \
  && rm -rf /var/lib/apt/lists/*
 
