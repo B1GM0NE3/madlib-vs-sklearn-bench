@@ -11,7 +11,7 @@ on:
     branches: [main]
     paths:
       - 'docker/**'
-      - '.github/workflows/build-image.yml'
+      - '.github/workflows/**'
 
 env:
   PG_MAJOR: "15"
@@ -66,6 +66,9 @@ jobs:
             -e POSTGRES_DB=mlbench \
             local/madlib-pg:ci \
             -c shared_preload_libraries=pg_stat_statements
+
+          sleep 5
+          
           docker run --rm --network ci-net \
             -e PGHOST=db -e PGUSER=postgres -e PGPASSWORD=postgres \
             -e PGDATABASE=mlbench \
