@@ -54,7 +54,7 @@ jobs:
             PG_MAJOR=${{ env.PG_MAJOR }}
             DEBIAN_SUITE=${{ env.DEBIAN_SUITE }}
             MADLIB_VERSION=${{ env.MADLIB_VERSION }}
-            MAKE_JOBS=4
+            MAKE_JOBS=2
           cache-from: type=gha
           cache-to: type=gha,mode=max
 

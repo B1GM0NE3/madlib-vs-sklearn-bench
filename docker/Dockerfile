@@ -49,6 +49,7 @@ RUN set -eux; \
 RUN set -eux; \
     cmake -S /tmp/src -B /tmp/build \
       -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_CXX_STANDARD=14 \
       -DCMAKE_INSTALL_PREFIX="${CMAKE_INSTALL_PREFIX}"; \
     cmake --build /tmp/build --parallel "${MAKE_JOBS}"; \
     cmake --install /tmp/build
