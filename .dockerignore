@@ -1,0 +1,11 @@
+.git
+.github
+results/
+data/
+*.csv
+*.tar
+*.tar.gz
+__pycache__/
+*.pyc
+.venv/
+.env

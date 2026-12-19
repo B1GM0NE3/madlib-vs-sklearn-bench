@@ -1,0 +1,126 @@
+name: build-madlib-image
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_install_check:
+        description: "Прогнать madpack install-check на раннере"
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - 'docker/**'
+      - '.github/workflows/build-image.yml'
+
+env:
+  PG_MAJOR: "15"
+  DEBIAN_SUITE: "bullseye"
+  MADLIB_VERSION: "2.1.0"
+
+jobs:
+  build-test-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Метаданные и теги
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: |
+            ghcr.io/${{ github.repository }}/madlib-pg${{ env.PG_MAJOR }}
+            ${{ secrets.DOCKERHUB_USERNAME }}/madlib-pg${{ env.PG_MAJOR }}
+          tags: |
+            type=raw,value=${{ env.MADLIB_VERSION }}
+            type=raw,value=latest
+            type=sha,prefix=sha-
+
+      - name: Сборка (локально, для теста)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          load: true
+          push: false
+          tags: local/madlib-pg:ci
+          build-args: |
+            PG_MAJOR=${{ env.PG_MAJOR }}
+            DEBIAN_SUITE=${{ env.DEBIAN_SUITE }}
+            MADLIB_VERSION=${{ env.MADLIB_VERSION }}
+            MAKE_JOBS=4
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke-тест — поднять БД и установить MADlib
+        run: |
+          docker network create ci-net
+          docker run -d --name db --network ci-net \
+            -e POSTGRES_PASSWORD=postgres \
+            -e POSTGRES_DB=mlbench \
+            -c shared_preload_libraries=pg_stat_statements \
+            local/madlib-pg:ci
+          docker run --rm --network ci-net \
+            -e PGHOST=db -e PGUSER=postgres -e PGPASSWORD=postgres \
+            -e PGDATABASE=mlbench \
+            -e RUN_INSTALL_CHECK=${{ inputs.run_install_check || 'false' }} \
+            local/madlib-pg:ci init-madlib.sh
+
+      - name: Smoke-тест — обучение и предсказание
+        run: |
+          docker exec db psql -U postgres -d mlbench -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE TABLE demo(id int, y int, x1 int, x2 int);
+          INSERT INTO demo VALUES (1,5,2,3),(2,10,7,2),(3,6,4,1),(4,8,3,4);
+          SELECT madlib.linregr_train('demo','demo_model','y','ARRAY[1,x1,x2]');
+          SELECT coef FROM demo_model;
+          SQL
+
+      - name: Логи при падении
+        if: failure()
+        run: docker logs db || true
+
+      - name: Логин в GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Логин в Docker Hub
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Публикация
+        if: github.event_name != 'pull_request'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            PG_MAJOR=${{ env.PG_MAJOR }}
+            DEBIAN_SUITE=${{ env.DEBIAN_SUITE }}
+            MADLIB_VERSION=${{ env.MADLIB_VERSION }}
+            MAKE_JOBS=2
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Ссылка на пакет
+        if: github.event_name != 'pull_request'
+        run: |
+          echo "### Образ опубликован" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          echo "${{ steps.meta.outputs.tags }}" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
