@@ -89,8 +89,6 @@ COPY --from=builder /usr/share/postgresql/${PG_MAJOR}/ /usr/share/postgresql/${P
 # runtime-библиотеки Boost (в runtime-стадии нет -dev пакетов)
 COPY --from=builder /usr/lib/x86_64-linux-gnu/libboost_*.so* /usr/lib/x86_64-linux-gnu/
 
-RUN ln -sf ${CMAKE_INSTALL_PREFIX}/bin/madpack /usr/local/bin/madpack
-
 COPY docker/init-madlib.sh /usr/local/bin/init-madlib.sh
 RUN chmod +x /usr/local/bin/init-madlib.sh
 
