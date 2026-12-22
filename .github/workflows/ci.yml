@@ -144,7 +144,8 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Поднять опубликованный образ и прогнать float8-тест
         run: |
-          IMAGE="ghcr.io/${{ github.repository }}/madlib-pg15:latest"
+          REPO_LC=$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]'
+          IMAGE="ghcr.io/${REPO_LC}/madlib-pg15:latest"
           docker run -d --name db \
             -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=mlbench \
             "$IMAGE" -c shared_preload_libraries=pg_stat_statements
