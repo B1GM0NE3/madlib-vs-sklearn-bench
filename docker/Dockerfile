@@ -56,7 +56,6 @@ RUN grep -rl --include='*.hpp' --include='*.cpp' \
 
 RUN set -eux; \
     cmake -S /tmp/src -B /tmp/build \
-      -DCMAKE_BUILD_TYPE=Release \
       -DPG_CONFIG=/usr/lib/postgresql/${PG_MAJOR}/bin/pg_config \
       -DCMAKE_INSTALL_PREFIX="${CMAKE_INSTALL_PREFIX}"; \
     cmake --build /tmp/build --parallel "${MAKE_JOBS}"; \
