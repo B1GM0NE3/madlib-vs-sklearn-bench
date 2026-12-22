@@ -274,7 +274,7 @@ if __name__ == '__main__':
 
     models_to_run = [args.model] if args.model else list(MODELS.keys())
 
-    for n in [SIZES]:
+    for n in SIZES:
         print(f'=== Loading data for n={n} ===')
         df_train, df_test, extract_sec = load_data(n)
         print(f'Loaded n={n} in {extract_sec:.3f}s '
