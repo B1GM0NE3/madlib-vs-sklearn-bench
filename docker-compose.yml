@@ -1,0 +1,46 @@
+services:
+  db:
+    image: ghcr.io/b1gm0ne3/madlib-vs-sklearn-bench/madlib-pg15:${MADLIB_VERSION}
+    stop_grace_period: 2m
+    container_name: madlib-db
+    mem_limit: 3g
+    shm_size: 512m
+    environment:
+      POSTGRES_PASSWORD: ${PGPASSWORD}
+      POSTGRES_DB: ${PGDATABASE}
+    command: >
+      postgres
+        -c shared_preload_libraries=''
+        -c shared_buffers=768MB
+        -c work_mem=32MB
+        -c maintenance_work_mem=256MB
+        -c max_connections=20
+    ports:
+      - "5434:5432"
+    volumes:
+      -  pgdata:/var/lib/postgresql/data
+      - ./sql:/sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ${PGDATABASE}"]
+      interval: 5s 
+      timeout: 5s
+      retries: 20
+  
+  bench:
+    build: ./bench
+    container_name: madlib-bench
+    mem_limit: 4g
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PYTHONUNBUFFERED: "1"
+      PGHOST: db
+      PGUSER: ${PGUSER}
+      PGPASSWORD: ${PGPASSWORD}
+      PGDATABASE: ${PGDATABASE}
+    volumes:
+      - ./bench:/app:ro
+
+volumes:
+  pgdata:

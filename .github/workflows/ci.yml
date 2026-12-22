@@ -20,6 +20,7 @@ env:
 
 jobs:
   build-test-push:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -129,3 +130,36 @@ jobs:
           echo '```' >> "$GITHUB_STEP_SUMMARY"
           echo "${{ steps.meta.outputs.tags }}" >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
+  verify-image:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Поднять опубликованный образ и прогнать float8-тест
+        run: |
+          IMAGE="ghcr.io/${{ github.repository }}/madlib-pg15:latest"
+          docker run -d --name db \
+            -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=mlbench \
+            "$IMAGE" -c shared_preload_libraries=pg_stat_statements
+          sleep 5
+          docker exec --user postgres db env PGHOST=localhost PGUSER=postgres \
+            PGPASSWORD=postgres PGDATABASE=mlbench /usr/local/bin/init-madlib.sh
+          docker exec -i db psql -U postgres -d mlbench -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE TABLE tmp_tiny AS
+          SELECT (row_number() OVER ())::int AS id,
+                (random() > 0.5) AS label,
+                random() * 10 AS x1, random() * 10 AS x2, random() * 10 AS y
+          FROM generate_series(1, 200) g;
+          SELECT madlib.logregr_train('tmp_tiny','tm','label','ARRAY[1,x1,x2]',NULL,30,'irls',1e-6);
+          SELECT madlib.linregr_train('tmp_tiny','tm2','y','ARRAY[1,x1,x2]',NULL,false);
+          SQL
+      - name: Логи при падении
+        if: failure()
+        run: docker logs db || true

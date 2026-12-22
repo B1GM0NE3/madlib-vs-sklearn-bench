@@ -1,13 +1,13 @@
 # syntax=docker/dockerfile:1.7
 
-# ---- глобальные ARG (до первого FROM) ----
+ARG PG_FULL=15.20
 ARG PG_MAJOR=15
 ARG DEBIAN_SUITE=bookworm
 
 # =========================================================
 # Stage 1: сборка MADlib
 # =========================================================
-FROM postgres:${PG_MAJOR}-${DEBIAN_SUITE} AS builder
+FROM postgres:${PG_FULL}-${DEBIAN_SUITE} AS builder
 
 ARG PG_MAJOR
 ARG MADLIB_VERSION=2.1.0
@@ -57,8 +57,7 @@ RUN grep -rl --include='*.hpp' --include='*.cpp' \
 RUN set -eux; \
     cmake -S /tmp/src -B /tmp/build \
       -DCMAKE_BUILD_TYPE=Release \
-      -DCMAKE_CXX_STANDARD=14 \
-      -DCMAKE_CXX_FLAGS="-Wno-error" \
+      -DPG_CONFIG=/usr/lib/postgresql/${PG_MAJOR}/bin/pg_config \
       -DCMAKE_INSTALL_PREFIX="${CMAKE_INSTALL_PREFIX}"; \
     cmake --build /tmp/build --parallel "${MAKE_JOBS}"; \
     cmake --install /tmp/build
@@ -66,7 +65,7 @@ RUN set -eux; \
 # =========================================================
 # Stage 2: runtime (без компилятора и кэша сборки)
 # =========================================================
-FROM postgres:${PG_MAJOR}-${DEBIAN_SUITE} AS runtime
+FROM postgres:${PG_FULL}-${DEBIAN_SUITE} AS runtime
 
 ARG PG_MAJOR
 ARG MADLIB_VERSION
@@ -86,8 +85,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # скомпилированное расширение и SQL-скрипты
 COPY --from=builder ${CMAKE_INSTALL_PREFIX} ${CMAKE_INSTALL_PREFIX}
-COPY --from=builder /usr/lib/postgresql/${PG_MAJOR}/lib/ /usr/lib/postgresql/${PG_MAJOR}/lib/
-COPY --from=builder /usr/share/postgresql/${PG_MAJOR}/ /usr/share/postgresql/${PG_MAJOR}/
 # runtime-библиотеки Boost (в runtime-стадии нет -dev пакетов)
 COPY --from=builder /usr/lib/x86_64-linux-gnu/libboost_*.so* /usr/lib/x86_64-linux-gnu/
 
