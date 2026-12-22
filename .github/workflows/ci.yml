@@ -144,23 +144,18 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Поднять опубликованный образ и прогнать float8-тест
         run: |
-          REPO_LC=$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]'
-          IMAGE="ghcr.io/${REPO_LC}/madlib-pg15:latest"
+          REPO_LC="${{ github.repository }}"
+          IMAGE="ghcr.io/${REPO_LC,,}/madlib-pg15:latest"
           docker run -d --name db \
             -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=mlbench \
             "$IMAGE" -c shared_preload_libraries=pg_stat_statements
           sleep 5
           docker exec --user postgres db env PGHOST=localhost PGUSER=postgres \
             PGPASSWORD=postgres PGDATABASE=mlbench /usr/local/bin/init-madlib.sh
-          docker exec -i db psql -U postgres -d mlbench -v ON_ERROR_STOP=1 <<'SQL'
-          CREATE TABLE tmp_tiny AS
-          SELECT (row_number() OVER ())::int AS id,
-                (random() > 0.5) AS label,
-                random() * 10 AS x1, random() * 10 AS x2, random() * 10 AS y
-          FROM generate_series(1, 200) g;
-          SELECT madlib.logregr_train('tmp_tiny','tm','label','ARRAY[1,x1,x2]',NULL,30,'irls',1e-6);
-          SELECT madlib.linregr_train('tmp_tiny','tm2','y','ARRAY[1,x1,x2]',NULL,false);
-          SQL
+          docker exec db psql -U postgres -d mlbench -v ON_ERROR_STOP=1 \
+            -c "CREATE TABLE tmp_tiny AS SELECT (row_number() OVER ())::int AS id, (random() > 0.5) AS label, random() * 10 AS x1, random() * 10 AS x2, random() * 10 AS y FROM generate_series(1, 200) g;" \
+            -c "SELECT madlib.logregr_train('tmp_tiny','tm','label','ARRAY[1,x1,x2]',NULL,30,'irls',1e-6);" \
+            -c "SELECT madlib.linregr_train('tmp_tiny','tm2','y','ARRAY[1,x1,x2]',NULL,false);"
       - name: Логи при падении
         if: failure()
         run: docker logs db || true
