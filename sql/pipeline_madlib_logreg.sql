@@ -4,6 +4,13 @@
 SELECT set_config('app.sz', :'sz', false), set_config('app.repeats', :'repeats', false);
 
 DO $$
+BEGIN
+    IF to_regprocedure('bench_peak_mb()') IS NULL THEN
+        RAISE EXCEPTION 'bench_peak_mb missing: run bench_peak.sql first';
+    END IF;
+END $$;
+
+DO $$
 DECLARE
     v_sz INT := current_setting('app.sz')::int;
     v_repeats INT := current_setting('app.repeats')::int;
@@ -65,8 +72,8 @@ BEGIN
             NULL, 30, 'newton', 1e-6);
         train_sec := extract(epoch from clock_timestamp() - t0);
 
-        INSERT INTO experiment_metrics (run_id, phase, elapsed_sec)
-        VALUES (v_run_id, 'train', train_sec);
+        INSERT INTO experiment_metrics (run_id, phase, elapsed_sec, peak_mb)
+        VALUES (v_run_id, 'train', train_sec, bench_peak_mb());
 
         -- 2. Скоринг и метрики
         t0 := clock_timestamp();
@@ -80,8 +87,8 @@ BEGIN
             FROM test_norm_%s t, %I m', pred_tbl, v_sz, model_tbl);
         score_sec := extract(epoch from clock_timestamp() - t0);
 
-        INSERT INTO experiment_metrics (run_id, phase, elapsed_sec)
-        VALUES (v_run_id, 'score', score_sec);
+        INSERT INTO experiment_metrics (run_id, phase, elapsed_sec, peak_mb)
+        VALUES (v_run_id, 'score', score_sec, bench_peak_mb());
 
         -- ROC-AUC
         -- Порядок аргументов MADlib: (prediction_col, observed_col)
@@ -102,12 +109,16 @@ BEGIN
                        SUM(CASE WHEN fact THEN 1 ELSE 0 END) OVER (ORDER BY rn) / rn::float AS precision,
                        SUM(CASE WHEN fact THEN 1 ELSE 0 END) OVER (ORDER BY rn) / NULLIF(total_pos, 0)::float AS recall
                 FROM ranked
+            ),
+            with_delta AS (
+                SELECT precision,
+                       recall - LAG(recall, 1, 0) OVER (ORDER BY rn) AS delta_recall
+                FROM precision_recall
             )
-            SELECT SUM(precision * (recall - LAG(recall, 1, 0) OVER (ORDER BY rn)))
-            FROM precision_recall', pred_tbl) INTO pr_auc_val;
+            SELECT SUM(precision * delta_recall) FROM with_delta', pred_tbl) INTO pr_auc_val;
 
         -- F1 по порогу 0.5 напрямую из pred-таблицы.
-        -- madlib.confusion_matrix в 2.1 возвращает (row_id, class, confusion_arr), а не tp/fp/fn.
+        -- madlib.confusion_matrix в 2.1 возвращает (row_id, class, confusion_arr)
         EXECUTE format('
             SELECT 2.0 * tp / NULLIF(2.0 * tp + fp + fn, 0)
             FROM (
@@ -122,7 +133,14 @@ BEGIN
         WHERE run_id = v_run_id AND phase = 'score';
 
         RAISE NOTICE 'sz=% run=% train=%.3fs score=%.3fs AUC=%.4f PR-AUC=%.4f F1=%.4f', v_sz, r, train_sec, score_sec, auc_val, pr_auc_val, f1_val;
+
+
+        EXECUTE format('DROP TABLE IF EXISTS %I CASCADE', pred_tbl);
+        EXECUTE format('DROP TABLE IF EXISTS %I CASCADE', auc_tbl);
     END LOOP;
+
+
+    EXECUTE format('DROP TABLE IF EXISTS %I CASCADE', train_bool);
 END $$;
 
 \timing off

@@ -1,11 +1,7 @@
-#!/usr/bin/env bash
-# run_all_madlib.sh — нормализация + запуск всех MADlib-пайплайнов
-# Использование: ./run_all_madlib.sh [dry-run]
-
 set -euo pipefail
 export MSYS_NO_PATHCONV=1
 
-MODELS=(logreg linreg elasticnet svm svm_reg knn knn_reg rf_clf rf_reg)
+MODELS=(logreg linreg elasticnet svm svm_reg knn knn_reg rf_reg rf_cls)
 SIZES=(10000 100000 1000000 2000000 3000000)
 REPEATS=5
 
@@ -15,7 +11,6 @@ log() {
     echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"
 }
 
-# ← ВОТ ЭТОТ БЛОК БЫЛ ПОТЕРЯН
 psql_exec() {
     docker compose exec -T db psql -U postgres -d mlbench -v ON_ERROR_STOP=1 "$@"
 }

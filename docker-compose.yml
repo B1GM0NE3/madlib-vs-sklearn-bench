@@ -3,7 +3,7 @@ services:
     image: ghcr.io/b1gm0ne3/madlib-vs-sklearn-bench/madlib-pg15:${MADLIB_VERSION}
     stop_grace_period: 2m
     container_name: madlib-db
-    mem_limit: 3g
+    mem_limit: 4g
     shm_size: 512m
     environment:
       POSTGRES_PASSWORD: ${PGPASSWORD}

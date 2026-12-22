@@ -4,6 +4,13 @@
 SELECT set_config('app.sz', :'sz', false), set_config('app.repeats', :'repeats', false);
 
 DO $$
+BEGIN
+    IF to_regprocedure('bench_peak_mb()') IS NULL THEN
+        RAISE EXCEPTION 'bench_peak_mb missing: run bench_peak.sql first';
+    END IF;
+END $$;
+
+DO $$
 DECLARE
     v_sz INT := current_setting('app.sz')::int;
     v_repeats INT := current_setting('app.repeats')::int;
@@ -73,8 +80,8 @@ BEGIN
         );
         train_sec := extract(epoch from clock_timestamp() - t0);
 
-        INSERT INTO experiment_metrics (run_id, phase, elapsed_sec)
-        VALUES (v_run_id, 'train', train_sec);
+        INSERT INTO experiment_metrics (run_id, phase, elapsed_sec, peak_mb)
+        VALUES (v_run_id, 'train', train_sec, bench_peak_mb());
 
         -- 2. Скоринг и метрики
         t0 := clock_timestamp();
@@ -83,8 +90,8 @@ BEGIN
         );
         score_sec := extract(epoch from clock_timestamp() - t0);
 
-        INSERT INTO experiment_metrics (run_id, phase, elapsed_sec)
-        VALUES (v_run_id, 'score', score_sec);
+        INSERT INTO experiment_metrics (run_id, phase, elapsed_sec, peak_mb)
+        VALUES (v_run_id, 'score', score_sec, bench_peak_mb());
 
         -- Имя столбца предсказания (estimated_<dependent_variable>)
         EXECUTE format('
@@ -111,7 +118,13 @@ BEGIN
 
         RAISE NOTICE 'sz=% run=% train=%.3fs score=%.3fs R2=%.4f RMSE=%.2f MAPE=%.2f%%',
             v_sz, r, train_sec, score_sec, r2_val, rmse_val, mape_val;
+
+        
+        EXECUTE format('DROP TABLE IF EXISTS %I CASCADE', pred_tbl);
     END LOOP;
+
+    EXECUTE format('DROP TABLE IF EXISTS %I CASCADE', train_raw);
+    EXECUTE format('DROP TABLE IF EXISTS %I CASCADE', test_raw);
 END $$;
 
 \timing off

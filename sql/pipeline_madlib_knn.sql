@@ -4,6 +4,13 @@
 SELECT set_config('app.sz', :'sz', false), set_config('app.repeats', :'repeats', false);
 
 DO $$
+BEGIN
+    IF to_regprocedure('bench_peak_mb()') IS NULL THEN
+        RAISE EXCEPTION 'bench_peak_mb missing: run bench_peak.sql first';
+    END IF;
+END $$;
+
+DO $$
 DECLARE
     v_sz INT := current_setting('app.sz')::int;
     v_repeats INT := current_setting('app.repeats')::int;
@@ -24,7 +31,7 @@ BEGIN
 
     EXECUTE format('
         CREATE TABLE %I AS
-        SELECT id::integer AS id, label,
+        SELECT id::integer AS id, label::integer AS label,
                ARRAY[z_tenure_months, z_monthly_fee, z_avg_gb, z_complaints, z_dropped_calls,
                      z_late_payments, z_contract_type, z_has_bundle, z_competitor_cov,
                      z_noise_1, z_noise_2, z_noise_3, z_noise_4, z_noise_5]::DOUBLE PRECISION[] AS features
@@ -63,8 +70,8 @@ BEGIN
         );
         train_sec := extract(epoch from clock_timestamp() - t0);
 
-        INSERT INTO experiment_metrics (run_id, phase, elapsed_sec)
-        VALUES (v_run_id, 'train', train_sec);
+        INSERT INTO experiment_metrics (run_id, phase, elapsed_sec, peak_mb)
+        VALUES (v_run_id, 'train', train_sec, bench_peak_mb());
 
         -- F1 (KNN возвращает метки, порог не нужен)
         EXECUTE format('
@@ -84,7 +91,14 @@ BEGIN
         WHERE run_id = v_run_id AND phase = 'train';
 
         RAISE NOTICE 'sz=% run=% train=%.3fs F1=%.4f', v_sz, r, train_sec, f1_val;
+
+
+        EXECUTE format('DROP TABLE IF EXISTS %I CASCADE', knn_out);
     END LOOP;
+
+
+    EXECUTE format('DROP TABLE IF EXISTS %I CASCADE', train_arr);
+    EXECUTE format('DROP TABLE IF EXISTS %I CASCADE', test_arr);   
 END $$;
 
 \timing off

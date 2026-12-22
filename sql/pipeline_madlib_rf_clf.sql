@@ -4,6 +4,13 @@
 SELECT set_config('app.sz', :'sz', false), set_config('app.repeats', :'repeats', false);
 
 DO $$
+BEGIN
+    IF to_regprocedure('bench_peak_mb()') IS NULL THEN
+        RAISE EXCEPTION 'bench_peak_mb missing: run bench_peak.sql first';
+    END IF;
+END $$;
+
+DO $$
 DECLARE
     v_sz INT := current_setting('app.sz')::int;
     v_repeats INT := current_setting('app.repeats')::int;
@@ -76,8 +83,8 @@ BEGIN
         );
         train_sec := extract(epoch from clock_timestamp() - t0);
 
-        INSERT INTO experiment_metrics (run_id, phase, elapsed_sec)
-        VALUES (v_run_id, 'train', train_sec);
+        INSERT INTO experiment_metrics (run_id, phase, elapsed_sec, peak_mb)
+        VALUES (v_run_id, 'train', train_sec, bench_peak_mb());
 
         -- 2. Скоринг и метрики
         t0 := clock_timestamp();
@@ -86,8 +93,8 @@ BEGIN
         );
         score_sec := extract(epoch from clock_timestamp() - t0);
 
-        INSERT INTO experiment_metrics (run_id, phase, elapsed_sec)
-        VALUES (v_run_id, 'score', score_sec);
+        INSERT INTO experiment_metrics (run_id, phase, elapsed_sec, peak_mb)
+        VALUES (v_run_id, 'score', score_sec, bench_peak_mb());
 
         -- Имя столбца вероятности
         EXECUTE format('
@@ -96,22 +103,26 @@ BEGIN
             LIMIT 1', pred_tbl) INTO prob_col;
         IF prob_col IS NULL THEN RAISE EXCEPTION 'Не найдена колонка estimated_prob_1 в таблице % (проверьте фактический вывод forest_predict)', pred_tbl; END IF;
 
-        -- Приводим таблицу предсказаний к виду (id, fact, prob) для area_under_roc
+        -- Приводим таблицу предсказаний к виду (id, fact, prob) для area_under_roc:
+        -- forest_predict с output_type='prob' даёт estimated_prob_0/1 — копируем нужную в prob,
+        -- чтобы PR-AUC/F1 ниже могли работать с буквальным именем prob (как в logreg)
         EXECUTE format('ALTER TABLE %I ADD COLUMN IF NOT EXISTS fact INT', pred_tbl);
+        EXECUTE format('ALTER TABLE %I ADD COLUMN IF NOT EXISTS prob DOUBLE PRECISION', pred_tbl);
+        EXECUTE format('UPDATE %I SET prob = %I', pred_tbl, prob_col);
         EXECUTE format('
             UPDATE %I p SET fact = t.label
             FROM %I t WHERE p.id = t.id', pred_tbl, test_raw);
 
         -- ROC-AUC
         -- Порядок аргументов MADlib: (prediction_col, observed_col)
-        PERFORM madlib.area_under_roc(pred_tbl, auc_tbl, prob_col, 'fact');
+        PERFORM madlib.area_under_roc(pred_tbl, auc_tbl, 'prob', 'fact');
         EXECUTE format('SELECT area_under_roc FROM %I', auc_tbl) INTO auc_val;
 
         -- PR-AUC в виде average precision, включая первую точку (см. logreg)
         EXECUTE format('
             WITH ranked AS (
-                SELECT fact, %I AS prob,
-                       ROW_NUMBER() OVER (ORDER BY %I DESC) AS rn,
+                SELECT fact, prob,
+                       ROW_NUMBER() OVER (ORDER BY prob DESC) AS rn,
                        SUM(CASE WHEN fact = 1 THEN 1 ELSE 0 END) OVER () AS total_pos
                 FROM %I
             ),
@@ -120,20 +131,24 @@ BEGIN
                        SUM(CASE WHEN fact = 1 THEN 1 ELSE 0 END) OVER (ORDER BY rn) / rn::float AS precision,
                        SUM(CASE WHEN fact = 1 THEN 1 ELSE 0 END) OVER (ORDER BY rn) / NULLIF(total_pos, 0)::float AS recall
                 FROM ranked
+            ),
+            with_delta AS (
+                SELECT precision,
+                       recall - LAG(recall, 1, 0) OVER (ORDER BY rn) AS delta_recall
+                FROM precision_recall
             )
-            SELECT SUM(precision * (recall - LAG(recall, 1, 0) OVER (ORDER BY rn)))
-            FROM precision_recall', prob_col, prob_col, pred_tbl) INTO pr_auc_val;
+            SELECT SUM(precision * delta_recall) FROM with_delta', pred_tbl) INTO pr_auc_val;
 
         -- F1 по порогу 0.5 напрямую из pred-таблицы (см. logreg про confusion_matrix)
         EXECUTE format('
             SELECT 2.0 * tp / NULLIF(2.0 * tp + fp + fn, 0)
             FROM (
                 SELECT
-                    sum(CASE WHEN fact = 1 AND %I > 0.5 THEN 1 ELSE 0 END) AS tp,
-                    sum(CASE WHEN fact = 0 AND %I > 0.5 THEN 1 ELSE 0 END) AS fp,
-                    sum(CASE WHEN fact = 1 AND %I <= 0.5 THEN 1 ELSE 0 END) AS fn
+                    sum(CASE WHEN fact = 1 AND prob > 0.5 THEN 1 ELSE 0 END) AS tp,
+                    sum(CASE WHEN fact = 0 AND prob > 0.5 THEN 1 ELSE 0 END) AS fp,
+                    sum(CASE WHEN fact = 1 AND prob <= 0.5 THEN 1 ELSE 0 END) AS fn
                 FROM %I
-            ) s', prob_col, prob_col, prob_col, pred_tbl) INTO f1_val;
+            ) s', pred_tbl) INTO f1_val;
 
         UPDATE experiment_metrics
         SET extra = jsonb_build_object('roc_auc', auc_val, 'pr_auc', pr_auc_val, 'f1', f1_val)
@@ -141,7 +156,14 @@ BEGIN
 
         RAISE NOTICE 'sz=% run=% train=%.3fs score=%.3fs AUC=%.4f PR-AUC=%.4f F1=%.4f',
             v_sz, r, train_sec, score_sec, auc_val, pr_auc_val, f1_val;
+
+        
+        EXECUTE format('DROP TABLE IF EXISTS %I CASCADE', pred_tbl);
+        EXECUTE format('DROP TABLE IF EXISTS %I CASCADE', auc_tbl);        
     END LOOP;
+
+    EXECUTE format('DROP TABLE IF EXISTS %I CASCADE', train_raw);
+    EXECUTE format('DROP TABLE IF EXISTS %I CASCADE', test_raw);
 END $$;
 
 \timing off

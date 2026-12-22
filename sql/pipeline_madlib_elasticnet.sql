@@ -1,7 +1,13 @@
 \timing on
 
--- psql-переменные не подставляются внутри DO-блока, передаём через GUC
 SELECT set_config('app.sz', :'sz', false), set_config('app.repeats', :'repeats', false);
+
+DO $$
+BEGIN
+    IF to_regprocedure('bench_peak_mb()') IS NULL THEN
+        RAISE EXCEPTION 'bench_peak_mb missing: run bench_peak.sql first';
+    END IF;
+END $$;
 
 DO $$
 DECLARE
@@ -46,8 +52,8 @@ BEGIN
             'gaussian', 0.5, 1.0, FALSE, NULL, 'fista', '', NULL, 1000, 1e-4);
         train_sec := extract(epoch from clock_timestamp() - t0);
 
-        INSERT INTO experiment_metrics (run_id, phase, elapsed_sec)
-        VALUES (v_run_id, 'train', train_sec);
+        INSERT INTO experiment_metrics (run_id, phase, elapsed_sec, peak_mb)
+        VALUES (v_run_id, 'train', train_sec, bench_peak_mb());
 
         -- 2. Скоринг и метрики
         t0 := clock_timestamp();
@@ -61,8 +67,8 @@ BEGIN
             FROM test_norm_%s t, %I m', pred_tbl, v_sz, model_tbl);
         score_sec := extract(epoch from clock_timestamp() - t0);
 
-        INSERT INTO experiment_metrics (run_id, phase, elapsed_sec)
-        VALUES (v_run_id, 'score', score_sec);
+        INSERT INTO experiment_metrics (run_id, phase, elapsed_sec, peak_mb)
+        VALUES (v_run_id, 'score', score_sec, bench_peak_mb());
 
         -- R², RMSE, MAPE
         EXECUTE format('
@@ -76,6 +82,9 @@ BEGIN
         WHERE run_id = v_run_id AND phase = 'score';
 
         RAISE NOTICE 'sz=% run=% train=%.3fs score=%.3fs R2=%.4f RMSE=%.2f MAPE=%.2f%%', v_sz, r, train_sec, score_sec, r2_val, rmse_val, mape_val;
+
+
+        EXECUTE format('DROP TABLE IF EXISTS %I CASCADE', pred_tbl);
     END LOOP;
 END $$;
 
