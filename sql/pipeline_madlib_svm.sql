@@ -62,7 +62,6 @@ BEGIN
         VALUES (v_run_id, 'train', train_sec, bench_peak_mb());
 
         -- 2. Скоринг и метрики
-        -- MADlib 2.1: табличный svm_predict, выходная таблица — id, prediction, decision_function
         t0 := clock_timestamp();
         PERFORM madlib.svm_predict(model_tbl, 'test_norm_' || v_sz, 'id', pred_tbl);
         score_sec := extract(epoch from clock_timestamp() - t0);
@@ -70,7 +69,6 @@ BEGIN
         INSERT INTO experiment_metrics (run_id, phase, elapsed_sec, peak_mb)
         VALUES (v_run_id, 'score', score_sec, bench_peak_mb());
 
-        -- Accuracy и F1 напрямую (madlib.confusion_matrix в 2.1 возвращает confusion_arr, а не tp/fp/fn)
         EXECUTE format('
             SELECT avg(CASE WHEN p.prediction = t.label THEN 1.0 ELSE 0.0 END)
             FROM %I p JOIN test_norm_%s t USING (id)', pred_tbl, v_sz) INTO acc_val;

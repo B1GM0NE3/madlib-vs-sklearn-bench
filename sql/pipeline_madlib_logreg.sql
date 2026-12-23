@@ -27,10 +27,6 @@ DECLARE
     auc_tbl TEXT;
     train_bool TEXT;
 BEGIN
-    -- MADlib logregr внутри делает (label)::boolean, а каста smallint->boolean в PostgreSQL нет.
-    -- Плюс dep-выражение вида '(label = 1)' привело к нативному крэшу MADlib
-    -- (free(): invalid size, SIGABRT): видимо, на этапе опроса метаданных колонки.
-    -- Поэтому train-таблица с настоящей boolean-колонкой; test/pred (fact boolean) не меняются.
     train_bool := 'logreg_train_' || v_sz;
     EXECUTE format('DROP TABLE IF EXISTS %I CASCADE', train_bool);
     EXECUTE format('
@@ -95,8 +91,6 @@ BEGIN
         PERFORM madlib.area_under_roc(pred_tbl, auc_tbl, 'prob', 'fact');
         EXECUTE format('SELECT area_under_roc FROM %I', auc_tbl) INTO auc_val;
 
-        -- PR-AUC в виде average precision (шаговая аппроксимация): суммируем все точки,
-        -- включая первую. Исходная версия с WHERE rn > 1 отрезала первый сегмент кривой.
         EXECUTE format('
             WITH ranked AS (
                 SELECT fact, prob,
@@ -117,8 +111,6 @@ BEGIN
             )
             SELECT SUM(precision * delta_recall) FROM with_delta', pred_tbl) INTO pr_auc_val;
 
-        -- F1 по порогу 0.5 напрямую из pred-таблицы.
-        -- madlib.confusion_matrix в 2.1 возвращает (row_id, class, confusion_arr)
         EXECUTE format('
             SELECT 2.0 * tp / NULLIF(2.0 * tp + fp + fn, 0)
             FROM (

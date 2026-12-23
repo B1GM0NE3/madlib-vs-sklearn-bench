@@ -67,8 +67,6 @@ BEGIN
         INSERT INTO experiment_metrics (run_id, phase, elapsed_sec, peak_mb)
         VALUES (v_run_id, 'score', score_sec, bench_peak_mb());
 
-        -- R², RMSE, MAPE — все по тестовой выборке.
-        -- Раньше r2 брался из таблицы модели, а это train R² (in-sample) — несопоставимо с тестовыми RMSE/MAPE.
         EXECUTE format('
             SELECT
                 1 - sum((fact - pred)^2) / NULLIF(sum((fact - (SELECT avg(fact) FROM %I))^2), 0),

@@ -96,16 +96,12 @@ BEGIN
         INSERT INTO experiment_metrics (run_id, phase, elapsed_sec, peak_mb)
         VALUES (v_run_id, 'score', score_sec, bench_peak_mb());
 
-        -- Имя столбца вероятности
         EXECUTE format('
             SELECT column_name FROM information_schema.columns
             WHERE table_name = %L AND column_name = ''estimated_prob_1''
             LIMIT 1', pred_tbl) INTO prob_col;
         IF prob_col IS NULL THEN RAISE EXCEPTION 'Не найдена колонка estimated_prob_1 в таблице % (проверьте фактический вывод forest_predict)', pred_tbl; END IF;
 
-        -- Приводим таблицу предсказаний к виду (id, fact, prob) для area_under_roc:
-        -- forest_predict с output_type='prob' даёт estimated_prob_0/1 — копируем нужную в prob,
-        -- чтобы PR-AUC/F1 ниже могли работать с буквальным именем prob (как в logreg)
         EXECUTE format('ALTER TABLE %I ADD COLUMN IF NOT EXISTS fact INT', pred_tbl);
         EXECUTE format('ALTER TABLE %I ADD COLUMN IF NOT EXISTS prob DOUBLE PRECISION', pred_tbl);
         EXECUTE format('UPDATE %I SET prob = %I', pred_tbl, prob_col);
@@ -118,7 +114,6 @@ BEGIN
         PERFORM madlib.area_under_roc(pred_tbl, auc_tbl, 'prob', 'fact');
         EXECUTE format('SELECT area_under_roc FROM %I', auc_tbl) INTO auc_val;
 
-        -- PR-AUC в виде average precision, включая первую точку (см. logreg)
         EXECUTE format('
             WITH ranked AS (
                 SELECT fact, prob,
@@ -139,7 +134,6 @@ BEGIN
             )
             SELECT SUM(precision * delta_recall) FROM with_delta', pred_tbl) INTO pr_auc_val;
 
-        -- F1 по порогу 0.5 напрямую из pred-таблицы (см. logreg про confusion_matrix)
         EXECUTE format('
             SELECT 2.0 * tp / NULLIF(2.0 * tp + fp + fn, 0)
             FROM (

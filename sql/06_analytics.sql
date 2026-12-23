@@ -61,11 +61,7 @@ WHERE r.pipeline IN ('sklearn', 'madlib')
 GROUP BY r.pipeline, r.model, r.n_rows, m.phase,
          CASE WHEN r.run_no = 1 THEN 'cold' ELSE 'warm' END;
 
--- Время прогона в двух вариантах:
---   total_sec_incl_extract — end-to-end по всем фазам записи (у MADlib extract отсутствует);
---   total_sec_excl_extract — только train+score (compute-only; у MADlib knn train уже
---   включает predict, поэтому для knn сопоставим с суммой train+score у sklearn).
--- extract_sec — вклад фазы extract (у MADlib NULL: фазы нет).
+
 CREATE OR REPLACE VIEW v_run_totals AS
 SELECT r.run_id, r.pipeline, r.model, r.n_rows, r.run_no,
        CASE WHEN r.run_no = 1 THEN 'cold' ELSE 'warm' END AS start_kind,

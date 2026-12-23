@@ -93,7 +93,6 @@ BEGIN
         INSERT INTO experiment_metrics (run_id, phase, elapsed_sec, peak_mb)
         VALUES (v_run_id, 'score', score_sec, bench_peak_mb());
 
-        -- Имя столбца предсказания (estimated_<dependent_variable>)
         EXECUTE format('
             SELECT column_name FROM information_schema.columns
             WHERE table_name = %L AND column_name = ''estimated_spend_next_3m''

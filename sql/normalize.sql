@@ -19,9 +19,6 @@ BEGIN
     EXECUTE format('DROP TABLE IF EXISTS %I CASCADE', train_norm);
     EXECUTE format('DROP TABLE IF EXISTS %I CASCADE', test_norm);
 
-    -- Соответствие sklearn StandardScaler: среднее и популяционная std (ddof=0), обученные только на train
-    -- (в sklearn Pipeline scaler тоже fit-ится только на train).
-    -- ВНИМАНИЕ: все усредняемые колонки должны быть numeric (avg(boolean/text) не существует)
     EXECUTE format('
         CREATE TABLE %I AS
         SELECT

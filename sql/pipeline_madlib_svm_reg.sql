@@ -47,15 +47,6 @@ BEGIN
         -- lambda = 0.5/(C*n_train) при C=1.0 — как в svm.sql (вывод из форм objective);
         -- norm=L2 = penalty='l2' (дефолт).
         -- Отличие: MADlib — absolute epsilon-insensitive loss, sklearn LinearSVR — squared epsilon-insensitive.
-        -- ВАЖНО про масштаб/оптимизатор: SGD MADlib с дефолтами (init_stepsize=0.01,
-        -- decay_factor=0.9 — экспоненциальное затухание шага) на центрированных фичах и цели
-        -- масштаба ~тысяч не доезжает до оптимума: бюджет перемещения весов ~0.1, градиент
-        -- по фичам в нуле ~0 (среднее z = 0) — модель оставалась нулевой (наблюдалось:
-        -- предсказания ~0, R²=-2274, обучение за 0.05 с). Поэтому цель стандартизуется
-        -- внутри скрипта ((y-mean)/sd; epsilon и lambda пересчитаны тем же sd), шаг
-        -- постоянный (decay_factor=0), предсказания после svm_predict возвращаются в
-        -- исходный масштаб. Оптимум задачи при этом тот же; intercept добавляется сам
-        -- (fit_intercept=true, как дефолт sklearn fit_intercept=True).
         EXECUTE format('SELECT count(*), avg(spend_next_3m), COALESCE(NULLIF(stddev_pop(spend_next_3m), 0), 1) FROM %I', 'train_norm_' || v_sz) INTO v_n_train, v_mean, v_sd;
         v_dep := format('(spend_next_3m - %s) / %s', v_mean, v_sd);
         v_params := format('norm=L2, lambda=%s, epsilon=%s, max_iter=5000, tolerance=1e-4, init_stepsize=0.01, decay_factor=0', 0.5::double precision / v_n_train * v_sd, 0.1::double precision / v_sd);
@@ -73,17 +64,14 @@ BEGIN
         VALUES (v_run_id, 'train', train_sec, bench_peak_mb());
 
         -- 2. Скоринг и метрики
-        -- MADlib 2.1: табличный svm_predict, выходная таблица — id, prediction, decision_function
         t0 := clock_timestamp();
         PERFORM madlib.svm_predict(model_tbl, 'test_norm_' || v_sz, 'id', pred_tbl);
-        -- предсказания в стандартизованном масштабе цели — вернуть в исходный
         EXECUTE format('UPDATE %I SET prediction = prediction * %s + %s', pred_tbl, v_sd, v_mean);
         score_sec := extract(epoch from clock_timestamp() - t0);
 
         INSERT INTO experiment_metrics (run_id, phase, elapsed_sec, peak_mb)
         VALUES (v_run_id, 'score', score_sec, bench_peak_mb());
 
-        -- R², RMSE, MAPE по тестовой выборке
         EXECUTE format('
             SELECT
                 1 - sum((t.spend_next_3m - p.prediction)^2) / NULLIF(sum((t.spend_next_3m - (SELECT avg(spend_next_3m) FROM test_norm_%s))^2), 0),
